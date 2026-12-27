@@ -1,0 +1,101 @@
+public class OpportunityTriggerClass {
+    public static void afterInsert(List<Opportunity> newOpportunity){
+        if(newOpportunity== null || newOpportunity.isEmpty()){
+            return;
+        }
+        Set<Id> oppIds = new Set<Id>();
+        for (Opportunity opp : newOpportunity) {
+            oppIds.add(opp.Id);
+        }
+
+        Set<Id> oldOppIds = new Set<Id>();
+        for (Sales_Order__c so : [
+            SELECT Opportunity__c
+            FROM Sales_Order__c
+            WHERE Opportunity__c IN :oppIds
+        ]) {
+            oldOppIds.add(so.Opportunity__c);
+        }
+
+        List<Sales_Order__c> salesOrdersToInsert = new List<Sales_Order__c>();
+        for (Opportunity opp : newOpportunity) {
+            if (!oldOppIds.contains(opp.Id)) {
+                salesOrdersToInsert.add(mapOpportunityToSalesOrder(opp, new Sales_Order__c()));
+            }
+        }
+
+        if (!salesOrdersToInsert.isEmpty()) {
+            insert salesOrdersToInsert;
+        }
+    
+    }
+    private static Sales_Order__c mapOpportunityToSalesOrder(Opportunity opp, Sales_Order__c so) {
+        so.Name = opp.Name;
+        so.Opportunity__c = opp.Id;
+        so.Amount__c = opp.Amount;
+        so.Stage__c = opp.StageName;
+        so.Close_Date__c = opp.CloseDate;
+        return so;
+    }
+    
+    public static void afterUpdate(List<Opportunity> newOpp,Map<Id,Opportunity> oldOpp){
+        
+         if(newOpp== null || newOpp.isEmpty()){
+            return;
+        }
+        Set<Id> oppIds= new Set<Id>();
+        for(Opportunity oppo:newOpp){
+            oppIds.add(oppo.Id);
+        }
+        Map<Id, Sales_Order__c> oppIdToSalesOrderMap = new Map<Id, Sales_Order__c>();
+        for (Sales_Order__c sorder : [
+            SELECT Id, Opportunity__c, Name, Amount__c, Stage__c, Close_Date__c
+            FROM Sales_Order__c
+            WHERE Opportunity__c IN :oppIds
+        ]) {
+            oppIdToSalesOrderMap.put(sorder.Opportunity__c, sorder);
+        }
+        List<Sales_Order__c> salesOrdersToUpsert = new List<Sales_Order__c>();
+        for (Opportunity opp : newOpp) {
+            Sales_Order__c existingSo = oppIdToSalesOrderMap.get(opp.Id);
+            if (existingSo != null) {
+                salesOrdersToUpsert.add(mapOpportunityToSalesOrder(opp, existingSo));
+            } else {
+                salesOrdersToUpsert.add(mapOpportunityToSalesOrder(opp, new Sales_Order__c()));
+            }
+        }
+
+        if (!salesOrdersToUpsert.isEmpty()) {
+            upsert salesOrdersToUpsert;
+        }
+        
+    }
+    
+    public static void beforeDelete(Map<Id,Opportunity> oldOppMap){
+        if(oldOppMap == null || oldOppMap.isEmpty()){
+            return;
+        }
+        List<Sales_Order__c> salesOrdersToDelete = [
+            SELECT Id
+            FROM Sales_Order__c
+            WHERE Opportunity__c IN :oldOppMap.keySet()
+        ];
+        if (salesOrdersToDelete.isEmpty()) {
+            return;
+        }
+
+        Set<Id> salesOrderIds = new Set<Id>();
+        for (Sales_Order__c so : salesOrdersToDelete) {
+            salesOrderIds.add(so.Id);
+        }
+        
+        List<Sales_Order_Line__c> salesOrderLinesToDelete=[
+            Select Id from Sales_Order_Line__c where Sales_Order__c in:salesOrderIds
+        ];
+        if(!salesOrderLinesToDelete.isEmpty()){
+            delete salesOrderLinesToDelete;
+        }
+        delete salesOrdersToDelete;
+    }
+
+}
