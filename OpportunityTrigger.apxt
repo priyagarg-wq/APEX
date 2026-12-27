@@ -1,0 +1,12 @@
+trigger OpportunityTrigger on Opportunity (after insert,after update,before delete) {
+    if(trigger.isAfter && trigger.isInsert){
+        OpportunityTriggerClass.afterInsert(trigger.new);
+    }
+    else if(trigger.isAfter && trigger.isUpdate){
+        OpportunityTriggerClass.afterUpdate(trigger.new,trigger.oldMap);
+    }
+    else if(trigger.isBefore && trigger.isDelete){
+        OpportunityTriggerClass.beforeDelete(trigger.oldMap);
+    }
+
+}
