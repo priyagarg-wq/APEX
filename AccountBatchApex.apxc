@@ -1,0 +1,27 @@
+public with sharing class AccountBatchApex implements Database.Batchable<sObject> {
+  public Database.QueryLocator start(Database.BatchableContext bc) {
+        Date cutoffDate = Date.today().addDays(-90);
+
+        return Database.getQueryLocator([
+            SELECT Id, LastActivityDate, Account_Status__c
+            FROM Account
+            WHERE Account_Status__c = 'Active'
+              AND LastActivityDate != null
+              AND LastActivityDate < :cutoffDate
+        ]);
+    }
+  public void execute(Database.BatchableContext info, List<Account> scope) {
+    List<Account> accsToUpdate = new List<Account>();
+    for (Account a : scope) {      
+            a.Account_Status__c='Inactive';
+            accsToUpdate.add(a);
+        
+    }
+      if(!accsToUpdate.isEmpty()){
+          update as user accsToUpdate;
+      }
+    
+  }
+  public void finish(Database.BatchableContext info) {
+  }
+}
