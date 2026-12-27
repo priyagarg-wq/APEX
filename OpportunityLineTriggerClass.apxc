@@ -1,0 +1,102 @@
+public class OpportunityLineTriggerClass {
+    public static void afterInsert(List<OpportunityLineItem> newOppLine){
+        if(newOppLine==null || newOppLine.isEmpty()){
+            return;
+        }
+        Set<Id> oppId=new Set<Id>();
+        Set<String> oppLineId=new Set<String>();
+        for(OpportunityLineItem oppLine : newOppLine){
+            oppId.add(oppLine.OpportunityId);
+            oppLineId.add(String.valueOf(oppLine.Id));
+        }
+        Map<Id,Id> oppToSalesOMap= new Map<Id,Id>();
+        for(Sales_Order__c so: [Select Opportunity__c from Sales_Order__c where Opportunity__c in : oppId]){
+           oppToSalesOMap.put(so.Opportunity__c,so.Id); 
+        }
+        Set<Id> oldOppLineId= new Set<Id>();
+        for(Sales_Order_Line__c sol : [Select Opportunity_Line_Item_Id__c from Sales_Order_Line__c where Opportunity_Line_Item_Id__c in : oppLineId ]){
+            oldOppLineId.add(sol.Opportunity_Line_Item_Id__c);
+        }
+        List<Sales_Order_Line__c> salesOrderLines=new List<Sales_Order_Line__c>();
+        for(OpportunityLineItem oppl:newOppLine){
+            Id parentId=oppToSalesOMap.get(oppl.OpportunityId);
+            if(parentId!=null && !oldOppLineId.contains(oppl.Id)){
+                salesOrderLines.add(mapOppLineItemToSalesLine(oppl,new Sales_Order_Line__c(),parentId));
+            }
+        }
+        if(!salesOrderLines.isEmpty()){
+            insert salesOrderLines;
+        }
+    }
+    public static void afterUpdate(List<OpportunityLineItem> newOppLine,Map<Id,OpportunityLineItem> oppMap){
+        if(newOppLine== null || newOppLine.isEmpty()){
+            return;
+        }
+        Set<Id> oppIds= new Set<Id>();
+        Set<String>oppLineIds= new Set<String>();
+        for(OpportunityLineItem oppo:newOppLine){
+            oppLineIds.add(String.valueOf(oppo.Id));
+            oppIds.add(oppo.OpportunityId);
+        }
+        Map<Id, Id> oppIdToSoIdMap = new Map<Id, Id>();
+        for (Sales_Order__c so : [
+            SELECT Id, Opportunity__c
+            FROM Sales_Order__c
+            WHERE Opportunity__c IN :oppIds
+        ]) {
+            oppIdToSoIdMap.put(so.Opportunity__c, so.Id);
+        }
+        Map<String,Sales_Order_Line__c> oppLiIdTosolId= new Map<String,Sales_Order_Line__c>();
+        for(Sales_Order_Line__c sol : [Select Id, Name, Sales_Order__c, Opportunity_Line_Item_Id__c,Quantity__c, Unit_Price__c, Total_Price__c FROM Sales_Order_Line__c WHERE Opportunity_Line_Item_Id__c IN :oppLineIds]){
+            oppLiIdTosolId.put(sol.Opportunity_Line_Item_Id__c,sol);
+        }
+        List<Sales_Order_Line__c> salesOrderLinetoUpsert=new List<Sales_Order_Line__c>();
+        for(OpportunityLineItem oppo:newOppLine){
+            String oliIdStr = String.valueOf(oppo.Id);
+            Sales_Order_Line__c existingSol = oppLiIdTosolId.get(oliIdStr);
+            Id parentSoId = oppIdToSoIdMap.get(oppo.OpportunityId);
+
+            if (existingSol != null) {
+                Id targetSoId = parentSoId != null ? parentSoId : existingSol.Sales_Order__c;
+                salesOrderLinetoUpsert.add(mapOppLineItemToSalesLine(oppo, existingSol, targetSoId));
+            } else if (parentSoId != null) {
+                salesOrderLinetoUpsert.add(mapOppLineItemToSalesLine(oppo, new Sales_Order_Line__c(), parentSoId));
+            }
+        }
+
+        if (!salesOrderLinetoUpsert.isEmpty()) {
+            upsert salesOrderLinetoUpsert;
+        }
+        
+    }
+
+    public static void afterDelete(List<OpportunityLineItem> oldOppL){
+        if(oldOppL==null || oldOppL.isEmpty()){
+            return;
+        }
+        Set<String> oppLToDelete=new Set<String>();
+        for(OpportunityLineItem oppo:oldOppL){
+            oppLToDelete.add(String.valueOf(oppo.Id));
+        }
+        List<Sales_Order_Line__c> lineToDelete=new List<Sales_Order_Line__c>();
+        for(Sales_Order_Line__c sol: [Select Id from Sales_Order_Line__c where Opportunity_Line_Item_Id__c in : oppLToDelete]){
+            lineToDelete.add(sol);
+        }
+        if(!lineToDelete.isEmpty()){
+            delete lineToDelete;
+        }
+        
+    }    
+    private static Sales_Order_Line__c mapOppLineItemToSalesLine(OpportunityLineItem oppl,Sales_Order_Line__c sol,
+                                                  Id salesOrderId){
+        
+        sol.Name = oppl.Name;
+
+        sol.Sales_Order__c = salesOrderId;
+        sol.Opportunity_Line_Item_Id__c = String.valueOf(oppl.Id);
+        sol.Quantity__c = oppl.Quantity;
+        sol.Unit_Price__c = oppl.UnitPrice;
+        sol.Total_Price__c = oppl.TotalPrice;
+        return sol;
+         }
+}
